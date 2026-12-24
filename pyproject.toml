@@ -1,0 +1,20 @@
+[project]
+name = "ai-caller-detection"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "torch",
+  "torchaudio",
+  "transformers>=4.45,<5",
+  "einops",
+  "librosa",
+  "soundfile",
+  "scikit-learn",
+  "pandas",
+  "matplotlib",
+  "huggingface_hub",
+  "kagglehub",
+  "kaggle",
+  "tqdm",
+  "scipy",
+]

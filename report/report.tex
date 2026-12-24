@@ -1,0 +1,176 @@
+\documentclass[12pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[margin=2cm]{geometry}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage{enumitem}
+\usepackage[compact]{titlesec}
+\usepackage[font=small,labelfont=bf,skip=3pt]{caption}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{url}
+\usepackage{multicol}
+\usepackage[colorlinks=true,linkcolor=black,citecolor=black,urlcolor=black]{hyperref}
+
+\setlength{\parskip}{1.5pt}
+\setlength{\textfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\floatsep}{6pt plus 2pt minus 2pt}
+\setlength{\bibsep}{0pt}
+\renewcommand{\bibfont}{\footnotesize}
+\renewcommand{\bibsection}{}
+\setlist{leftmargin=1.3em,itemsep=1pt,topsep=2pt,parsep=0pt}
+\titleformat{\section}{\large\bfseries}{\thesection}{0.6em}{}
+\titleformat{\subsection}{\normalsize\bfseries}{\thesubsection}{0.6em}{}
+\titlespacing*{\section}{0pt}{8pt}{3pt}
+\titlespacing*{\subsection}{0pt}{5pt}{2pt}
+
+\begin{document}
+
+\begin{center}
+{\Large\bfseries How Well Do AI Deepfake Detectors Work\\ Over a Phone Line, and Does Fine-Tuning Help?}\\[4pt]
+Borys Boiko \quad$\cdot$\quad Digital Forensics mini-project, University of Geneva \quad$\cdot$\quad December 2026
+\end{center}
+
+%======================================================================
+\section{Introduction}
+AI voice agents can now make and answer ordinary phone calls. Telephony services such as Twilio pass the call audio to these agents as narrowband speech: 8,000 samples per second (8\,kHz), compressed with the G.711 $\mu$-law codec that the telephone network has used for decades~\citep{twilio2026mediastreams}. Synthetic voices already show up in real unwanted calls~\citep{shen2026machines}. The forensic question is whether software can tell a human caller from a synthetic one after the audio has passed through such a phone line.
+
+Synthetic speech comes from two kinds of systems. \emph{Text-to-speech} (TTS) models generate a voice from text, and \emph{voice conversion} (VC) models turn one person's recording into another voice. A \emph{deepfake detector} is a classifier that takes audio and outputs the probability that it is real human speech. Three recent studies shaped this project. \textbf{VoxENES 2026}~\citep{sharma2026voxenes} released recordings from 10 recent TTS and VC systems; the eight detectors it tested mostly failed on them, and even the best one misclassified about 29\% of clips. \textbf{Speech DF Arena}~\citep{dowerah2025dfarena} is a public leaderboard that ranks detectors on 14 datasets. The best detector on it whose weights are freely downloadable and small enough to fine-tune on a laptop is \textbf{DF Arena 500M}~\citep{kulkarni2026raptor} (about 436 million parameters), and it is the model studied here. Finally, \textbf{RealComm}~\citep{wang2026realcomm} played audio through real mobile phone calls: DF Arena 500M's error went from 7.9\% on clean audio to 38.8\% over the phone, and training with \emph{simulated} phone audio won back only 1--3 percentage points (pp).
+
+This project asks two questions. How well does DF Arena 500M catch voices from TTS and VC systems it has never seen, once the call goes through an 8\,kHz phone line? And does fine-tuning the model on phone-quality audio help?
+
+%======================================================================
+\section{How the Problem Is Set Up}
+
+\subsection{Measuring errors}
+The detector gives each clip a score between 0 and 1, where higher means ``more likely human''. A clip counts as human when its score is above a threshold. This allows two kinds of mistake. The \textbf{false acceptance rate (FAR)} is the share of AI calls that pass as human, which is the dangerous error. The \textbf{false rejection rate (FRR)} is the share of real people wrongly flagged as AI. Raising the threshold lowers FAR and raises FRR. The \textbf{equal error rate (EER)} is the error at the threshold where the two are equal; 0\% is perfect and 50\% is coin-flipping. Some test groups have only 200 fakes, so I used bootstrapping (re-sampling the test clips 1,000 times) to check whether a difference between two models is real or just noise.
+
+\subsection{Why a phone line makes detection harder}
+Many synthetic voices leave traces at high frequencies, above 4\,kHz. A phone line keeps only 300--3,400\,Hz and adds some compression noise, so these traces disappear (Figure~\ref{fig:spectrograms}). The detector then has to rely on cues in the lower band, such as rhythm and the shape of vowel sounds.
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=0.8\textwidth]{figures/fig_spectrograms_bw.pdf}
+    \caption{Spectrograms show how much energy the audio has at each frequency (vertical axis) over time; darker means more energy. The dashed line marks 3.4\,kHz. Top: the same real recording before and after the simulated phone line, which removes everything above the line. Bottom: phone-line clips from two TTS systems.}
+    \label{fig:spectrograms}
+\end{figure}
+
+\subsection{Pitfalls found in the data}
+Inspecting the data before any training turned up three problems that would have made the results misleading.
+
+\emph{Overlapping recordings.} VoxENES's real English clips are exact copies of the LibriSpeech \texttt{test-clean} audiobook set, and its VC fakes are conversions of those same clips. To keep training and test apart, all real training audio comes from a different LibriSpeech subset (\texttt{dev-clean}, different speakers). Test clips whose converted versions were used in training are removed.
+
+\emph{Shortcuts.} In VoxENES the real clips are long (up to 18.6\,s) while the fakes are at most 4\,s, and noise was added only to fakes. A model could tell them apart by length or noise without detecting anything synthetic. Every clip, real or fake, therefore goes through exactly the same processing: cut to 4\,s, silence trimmed, volume normalized, no added noise.
+
+\emph{Shared codec.} The TTS system used to make training fakes, Breeze TTS~2~\citep{gust2026breeze}, turns its output into audio samples with the same component (codec) as \textbf{Qwen3-TTS}~\citep{hu2026qwen3tts}. Qwen3-TTS is therefore not fully ``unseen'' and is reported separately as the \emph{same-codec} case. The main test of truly unseen attackers is \textbf{GLM-TTS}~\citep{cui2025glmtts}, which shares nothing with the training data.
+
+%======================================================================
+\section{Approach}
+
+\paragraph{The detector.} DF Arena 500M (Figure~\ref{fig:pipeline}) starts with XLS-R, a large speech model pre-trained on unlabeled speech in many languages. A small classifier on top combines information from all of XLS-R's layers and outputs ``human'' or ``AI''.
+
+\paragraph{Fine-tuning with LoRA.} Retraining all of the model on about 2,400 clips would likely make it memorize them. Instead, I used \textbf{LoRA} (low-rank adaptation)~\citep{hu2022lora,laakkonen2025metalora}. LoRA keeps the original weights frozen and learns a small correction for each weight matrix: two thin matrices whose product is added on top. With corrections on 172 matrices, only 4.4 million parameters (1\% of the model) are trained. After training, the correction is merged into the weights, so the model keeps the same size and speed.
+
+\paragraph{Choosing the checkpoint on an unseen generator.} On a validation set drawn from the training sources, the error dropped to 0\% within minutes, so that set cannot reveal overfitting. Instead, the best training epoch and the operating threshold were chosen on a separate \textbf{selection set}: real speech plus 200 fakes from \textbf{VoxCPM~1.5}, a TTS system never used in training.
+
+\paragraph{Blending with the original (WiSE-FT).} Fine-tuning can make the model forget what it knew before. \textbf{WiSE-FT}~\citep{wortsman2022wiseft} mixes the original and fine-tuned weights: $\theta(\alpha)=\theta_0+\alpha(\theta_\text{ft}-\theta_0)$. Here $\alpha=0$ is the downloaded model and $\alpha=1$ is the fully fine-tuned one. I tried $\alpha\in\{0.25,0.5,0.75,1\}$ and kept the one with the lowest error on the selection set. The tie-break rule, fixed in advance, preferred the larger $\alpha$.
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=\textwidth]{figures/fig_pipeline_simple.pdf}
+    \caption{What happens to every clip, real or fake, before the detector gives its answer.}
+    \label{fig:pipeline}
+\end{figure}
+
+%======================================================================
+\section{Implementation}
+
+\paragraph{Data.} All audio is English (Table~\ref{tab:data}). I generated the Breeze TTS~2 fakes locally: half imitate \texttt{dev-clean} speakers and half use written voice descriptions. A first \emph{pilot} run used only 200 Breeze clips; the \emph{final} run used all 1,000.
+
+\begin{table}[t]
+\centering
+\caption{Data used in each step.}
+\label{tab:data}
+\small
+\begin{tabular}{@{}llrl@{}}
+\toprule
+\textbf{Set} & \textbf{Source} & \textbf{Clips} & \textbf{Note} \\
+\midrule
+Training & LibriSpeech \texttt{dev-clean} (real) & 1,103 & 34 speakers \\
+ & Breeze TTS~2 (fake) & 853 & same codec as Qwen3-TTS \\
+ & OpenVoice~v2 (fake, VC) & 425 & from VoxENES \\
+Selection & \texttt{dev-clean} real / VoxCPM~1.5 fake & 197 / 200 & different speakers / never trained on \\
+Test & VoxENES real (\texttt{test-clean}) & 1,000 & leaked clips removed \\
+ & \textbf{GLM-TTS} & 200 & main unseen attacker \\
+ & Qwen3-TTS & 200 & shares Breeze's codec \\
+ & Chroma, VibeVoice & 200 each & unseen TTS \\
+ & Seed-VC, RVC~v2 & 500 each & unseen VC \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Simulated phone line.} After the shared clean-up, each clip is filtered to 300--3,400\,Hz, converted to 8\,kHz, encoded and decoded with G.711 $\mu$-law (using \texttt{ffmpeg}), then converted back to 16\,kHz, the rate the model expects. On 50 clips, the added compression noise was 37\,dB below the signal, close to the textbook figure for G.711, and practically no energy remained above 4\,kHz.
+
+\paragraph{Getting the model to run.} I fixed the authors' code to accept batches of clips, rewrote one layer so it runs on the Apple GPU, and kept dropout switched off during fine-tuning (switching it on made the loss jump from 0.06 to 3.5). None of these changed outputs by more than $10^{-4}$.
+
+\paragraph{Training.} Fine-tuning used phone-quality audio only, with batches of 6 real and 6 fake clips and up to 5 epochs. Training stopped early once the selection-set error stopped improving.
+
+%======================================================================
+\section{Results}
+
+\begin{table}[t]
+\centering
+\caption{Equal error rate (EER) per fake generator; lower is better. ``Phone'' is the 8\,kHz G.711 line and ``Clean'' is 16\,kHz. Pilot = 200 Breeze training clips, Final = 1,000. VibeVoice may have been in the detector's original training data.}
+\label{tab:results}
+\small
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lcccccccc@{}}
+\toprule
+\textbf{Model} & \textbf{Audio} & \textbf{GLM} & \textbf{Qwen3} & \textbf{Chroma} & \textbf{Seed-VC} & \textbf{RVC} & \textbf{VibeVoice} & \textbf{VoxCPM} \\
+\midrule
+Downloaded & Clean & 0.5\% & 14.0\% & 0.1\% & 1.3\% & 0.0\% & 2.5\% & 4.5\% \\
+Downloaded & Phone & 6.0\% & 33.5\% & 0.5\% & 5.0\% & 0.1\% & 13.1\% & 12.0\% \\
+Pilot, $\alpha{=}0.75$ & Phone & 7.0\% & 12.0\% & 0.1\% & 7.3\% & 0.0\% & 4.0\% & 7.0\% \\
+Final, $\alpha{=}1$ & Phone & \textbf{15.0\%} & \textbf{2.6\%} & 1.1\% & \textbf{12.6\%} & 0.8\% & 1.6\% & 6.0\% \\
+Final, $\alpha{=}0.5$ & Phone & 7.5\% & 7.6\% & 0.5\% & 6.1\% & 0.1\% & 3.0\% & 5.8\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{The downloaded detector}
+On clean audio the downloaded model works very well, far better than the detectors tested in VoxENES (Table~\ref{tab:results}, first row). The one weak spot is Qwen3-TTS, at 14\% EER. On the phone line, errors rise for every generator: GLM-TTS goes from 0.5\% to 6.0\% and Qwen3-TTS from 14.0\% to 33.5\%. At the threshold chosen on the selection set, \textbf{62\% of Qwen3-TTS calls were accepted as human}. This matches what RealComm saw, although real mobile calls degrade the audio even more than this simulation.
+
+\subsection{After fine-tuning: better on one family, worse on the rest}
+In the pilot, the selected blend ($\alpha=0.75$) cut Qwen3-TTS error from 33.5\% to 12.0\%, and the 1\,pp rise on GLM-TTS was within noise. In the final run, blends with $\alpha=0.5$, 0.75 and 1 all tied at 1.5\% error on the selection set, so the pre-set rule chose $\alpha=1$. On the test set, the result depends on whether the attacker shares the training codec. On Qwen3-TTS, which does, the error fell from 33.5\% to \textbf{2.6\%}, and the share of fake calls accepted as human fell from 62\% to 0\%. On unrelated generators the error \emph{rose}: from 6.0\% to \textbf{15.0\%} for GLM-TTS and from 5.0\% to 12.6\% for Seed-VC, both clearly beyond noise. Going from 200 to 1,000 Breeze clips made both effects stronger (Figure~\ref{fig:wiseft}). The selection step did not catch this because the selection generator, VoxCPM, did improve (12.0\% $\to$ 6.0\%); checking a single unseen generator was not enough to reveal the damage elsewhere.
+
+In other words, the model learned to recognize the training codec rather than learning to handle phone audio in general. That explains why it gained more than 30\,pp on Qwen3-TTS (compared with RealComm's 1--3\,pp from simulated audio) while losing ground on every unrelated generator.
+
+\begin{figure}[t]
+    \centering
+    \includegraphics[width=0.72\textwidth]{figures/fig_finetune_effect.pdf}
+    \caption{Error over the phone line before and after fine-tuning (no blending, $\alpha=1$). More training clips make the model better on the codec it was trained on and worse on unrelated generators.}
+    \label{fig:wiseft}
+\end{figure}
+
+\subsection{Extra check: the half-way blend ($\alpha=0.5$)}
+I evaluated the tied $\alpha=0.5$ \emph{after} seeing the test results, so it is a sanity check, not a fair model choice. It keeps most of the Qwen3-TTS gain (33.5\% $\to$ 7.6\%), shows no significant loss on any unrelated generator (GLM-TTS 7.5\%, Seed-VC 6.1\%), and wrongly flags fewer real callers (8.6\% instead of 15.5\%). Ties should therefore go to the model closest to the original.
+
+%======================================================================
+\section{Limitations}
+The phone line is simulated; real mobile calls add other codecs, packet loss and noise suppression, so real-world errors would be higher. Training and test also use the same simulated channel, so the experiment tests new generators, not new channels. The main test groups are small (200 fakes each), and each setup was trained only once. A threshold tuned on 6 speakers wrongly flagged 9--16\% of real test callers, so a real deployment would need to tune it on its own callers. Finally, no run used Breeze alone, so it is unclear how much of the damage comes from Breeze and how much from OpenVoice~v2.
+
+%======================================================================
+\section{Conclusion}
+The best freely available deepfake detector is very accurate on clean audio but much weaker over a phone line; in the worst case, 62\% of AI calls passed as human. Fine-tuning on phone audio does not fix this in general. The model learns the codec of its training fakes: it becomes excellent on that family and worse on everything else. A useful phone-line detector would need training fakes from many different codecs, checks on several unseen generators, and a cautious blend with the original model ($\alpha\approx0.5$).
+
+\section*{References}
+\begin{multicols}{2}
+\bibliographystyle{abbrvnat}
+\bibliography{references}
+\end{multicols}
+
+\end{document}

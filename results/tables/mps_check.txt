@@ -1,0 +1,11 @@
+clips: 20 (10 real)
+load: 4.0 s; params 436.2 M
+cpu batch-20 forward: 11.1 s
+batched vs single (cpu, 4 clips) max |dlogit|: 3.91e-05
+cpu P(bona fide): 1.000 1.000 1.000 1.000 0.999 1.000 1.000 1.000 1.000 1.000 0.003 0.458 0.054 0.000 0.000 0.005 0.000 0.006 0.004 0.000
+mps vs cpu max |dlogit|: 5.29e-05  -> OK, use MPS
+mps inference: 0.66 s per batch of 16
+train step 0: 4.73 s, loss 1.271, mps mem 12.6 GB
+train step 1: 1.73 s, loss 1.884, mps mem 15.8 GB
+train step 2: 1.35 s, loss 3.462, mps mem 15.8 GB
+LoRA all-24 layers, batch 12, XLS-R deterministic: 1.25 s/step, 11 GB; train-mode loss = eval loss (0.056)
