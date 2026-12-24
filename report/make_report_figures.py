@@ -20,7 +20,7 @@ plt.rcParams.update({"font.size": 11, "font.family": "DejaVu Sans",
 
 def spectrograms():
     panels = [
-        ("16k/vox_real_libri_0001.npy", "Real speech, clean (16 kHz)"),
+        ("16k/vox_real_libri_0001.npy", "Real speech, clean 16 kHz"),
         ("8k/vox_real_libri_0001.npy", "Real speech, after phone line"),
         ("8k/vox_qwen3_tts_fixed_fixed_001.npy", "Qwen3-TTS fake, after phone line"),
         ("8k/vox_glm_tts_fixed_fixed_001.npy", "GLM-TTS fake, after phone line"),
@@ -36,9 +36,9 @@ def spectrograms():
         ax.set_title(title, fontsize=11)
         ax.set_ylim(0, 8)
     for ax in axes[:, 0]:
-        ax.set_ylabel("Frequency (kHz)")
+        ax.set_ylabel("Frequency, kHz")
     for ax in axes[1]:
-        ax.set_xlabel("Time (s)")
+        ax.set_xlabel("Time, s")
     fig.tight_layout(h_pad=0.8, w_pad=0.6)
     fig.savefig(OUT / "fig_spectrograms_bw.pdf", bbox_inches="tight", pad_inches=0.02, dpi=200)
     plt.close(fig)
@@ -74,7 +74,7 @@ def pipeline():
 
 
 def finetune_effect():
-    gens = ["Qwen3-TTS\n(same codec as training)", "GLM-TTS\n(unseen)", "Seed-VC\n(unseen)"]
+    gens = ["Qwen3-TTS\nsame codec as training", "GLM-TTS\nunseen", "Seed-VC\nunseen"]
     models = [
         ("Downloaded", [33.5, 6.0, 5.0], "white"),
         ("Fine-tuned, 200 Breeze clips", [9.0, 9.0, 8.8], "0.6"),
@@ -90,7 +90,7 @@ def finetune_effect():
                     va="bottom", fontsize=9.5)
     ax.set_xticks(range(len(gens)))
     ax.set_xticklabels(gens)
-    ax.set_ylabel("Equal error rate (%)")
+    ax.set_ylabel("Equal error rate, %")
     ax.set_ylim(0, 38)
     ax.spines[["top", "right"]].set_visible(False)
     ax.grid(axis="y", color="0.85", lw=0.8)
